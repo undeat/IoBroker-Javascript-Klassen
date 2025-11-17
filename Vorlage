@@ -1,0 +1,2753 @@
+var Pfad = "javascript." + instance + ".Variablen";
+var PfadStates = Pfad + "." + "Zustände";
+var PfadScenes = Pfad + "." + "Szenen";
+var PfadSetup = Pfad + "." + "Einstellungen";
+var Debug = false;
+
+function getBool2(Device)
+{
+    var val = getState(Device).val
+    if (val == "on" || val == "present" || val == "online" || val===true || val == 1)
+    {
+        val = true;
+    }
+    else
+    {
+        val = false
+    }
+    
+    return Boolean(val)
+}
+
+function Runden(number, precision) {
+  var factor = Math.pow(10, precision);
+  return Math.round(number * factor) / factor;
+}
+
+function getDatum()
+{
+    let date = new Date();
+    let tage = date.getDate();
+    let stage = "";
+    if (tage < 10)
+    {
+        stage = "0" + tage;
+    }
+    else
+    {
+        stage = tage + "";
+    }
+
+    let monate = date.getMonth() +1;
+    let smonate = "";
+    if (monate < 10)
+    {
+        smonate = "0" + monate;
+    }
+    else
+    {
+        smonate = monate + "";
+    }
+
+    return  stage + "." + smonate + "." + date.getFullYear();
+}
+
+function getUhrzeit()
+{
+    let date = new Date();
+
+    let stunden = date.getHours();
+    let sstunden = "";
+    if (stunden < 10)
+    {
+        sstunden = "0" + stunden;
+    }
+    else
+    {
+        sstunden = stunden + "";
+    }
+
+    let minuten = date.getMinutes();
+    let sminuten = "";
+    if (minuten < 10)
+    {
+        sminuten = "0" + minuten;
+    }
+    else
+    {
+        sminuten = minuten + "";
+    }
+
+    let sekunden =date.getSeconds();
+    let ssekunden = "";
+    if (sekunden < 10)
+    {
+        ssekunden = "0" + sekunden;
+    }
+    else
+    {
+        ssekunden = sekunden + "";
+    }
+
+    return  sstunden + ":" + sminuten + ":" + ssekunden;
+}
+
+function getZeitstempel()
+{
+    return  getDatum() +  " " + getUhrzeit();
+}
+
+function stringToTime(timeString)
+{
+    if (timeString != null)
+    {
+        let timeArr = timeString.split(":");
+        return (parseInt(timeArr[0])*60*60+parseInt(timeArr[1])*60+parseInt(timeArr[2]));
+    }
+    else
+    {
+        return 0;
+    }
+}
+
+function timeToString(Time)
+{
+    let sekunden = Time%60;
+    let minuten = ((Time-sekunden)/60)%60;
+    let stunden = ((Time-minuten*60-sekunden)/(60*60))%60;
+    let sSekunden = sekunden + '';
+    let sMinuten = minuten + '';
+    let sStunden = stunden + '';
+
+    if (sekunden < 10)
+    {
+        sSekunden = "0" + sSekunden;
+    }
+
+    if (minuten < 10)
+    {
+        sMinuten = "0" + sMinuten;
+    }
+        
+    if (stunden < 10)
+    {
+        sStunden = "0" + sStunden;
+    }
+
+    return sStunden + ":" + sMinuten + ":" + sSekunden;
+}
+
+function getTime(Id)
+{
+    return stringToTime(getState(Id).val);
+}
+
+function addToNow(Time)
+{
+    let jetzt = new Date();
+    return addTimes(jetzt.getHours()*60*60+jetzt.getMinutes()*60+jetzt.getSeconds(),Time)
+}
+
+function addTimes(Time1,Time2)
+{
+    return (Time1+Time2)%(24*60*60);
+}
+
+function subTimes(Time1,Time2)
+{
+    let time = (Time1-Time2);
+    if (time<0)
+    {
+        time += (24*60*60);
+    }
+    return time;
+}
+
+class BufferedStateSetter2
+{
+    Name;
+    BufferStates = [];
+    BufferWerte = [];
+    Schreibzeiger = 0;
+    Lesezeiger = 0;
+    Duration;
+    Debug;
+    Leer = true;
+
+    constructor (Name,Duration=200,Debug = false)
+    {
+        this.Name = Name;
+        this.Duration = Duration;
+        this.Debug = Debug;
+        this.log("Objekt " + Name + " erstellt");
+    };
+
+    log(Message)
+    {
+        if (this.Debug)
+        {
+            console.log(this.Name+": " + Message);
+        }
+    }
+
+    isEmpty()
+    {
+        return this.Leer;
+    }
+
+    setState(State,Value)
+    {
+        this.log(this.Name + ": Status hinzugefügt: State: " + State + " Wert: " + Value + " auf Schreibzeiger: " + this.Schreibzeiger);
+        this.BufferStates[this.Schreibzeiger] = State;
+        this.BufferWerte[this.Schreibzeiger] = Value;
+
+        this.Schreibzeiger = (this.Schreibzeiger +1)%100;
+
+        if (this.isEmpty())
+        {
+            this.log(this.Name + " übertragung gestartet");
+            this.Leer = false;
+            this.Tick(this,this.Duration);
+        }
+            
+    }
+
+    Work()
+    {
+        this.log(this.Name + ": Call Work()");
+        if (this.Schreibzeiger != this.Lesezeiger)
+        {   
+            setState(this.BufferStates[this.Lesezeiger],this.BufferWerte[this.Lesezeiger]);
+            this.log(this.Name + ": Lesezeiger: " + this.Lesezeiger + " setze " + this.BufferStates[this.Lesezeiger] + " auf: " + this.BufferWerte[this.Lesezeiger]);
+            this.Lesezeiger = (this.Lesezeiger +1)%100;
+        }
+        else
+        {
+            this.Leer = true;
+            this.log(this.Name + ": Übertragung beendet");
+        }
+    }
+
+    Tick(Object, Duration)
+    {
+
+        Object.Work();
+
+        //Wenn weitere Befehle gesendet werden müssen => Funktion neu starten
+        if (!Object.isEmpty())
+        {
+            Object.log(Object.Name + ": Puffer ist nicht leer");
+            setTimeout(Object.Tick.bind(null,Object,Duration),Duration); //Timer sofort neu starten
+        }
+    }
+};
+
+class BufferedStateSetterAck
+{
+    Name;
+    BufferStates = [];
+    BufferWerte = [];
+    Schreibzeiger = 0;
+    Lesezeiger = 0;
+    Timeout;
+    TimeoutTimer;
+    Debug;
+    Leer = true;
+    Subscrition;
+
+    constructor (Name,Timeout=2000,Debug = true)
+    {
+        this.Name = Name;
+        this.Timeout = Timeout;
+        this.Debug = Debug;
+        this.log("erstellt");
+    };
+
+    log(Message)
+    {
+        if (this.Debug)
+        {
+            console.log(this.Name+": " + Message);
+        }
+    }
+
+    isEmpty()
+    {
+        return this.Leer;
+    }
+
+    setState(State,Value)
+    {
+        this.log("Status hinzugefügt: State: " + State + " Wert: " + Value + " auf Schreibzeiger: " + this.Schreibzeiger);
+        this.BufferStates[this.Schreibzeiger] = State;
+        this.BufferWerte[this.Schreibzeiger] = Value;
+
+        this.Schreibzeiger = (this.Schreibzeiger +1)%100;
+
+        if (this.isEmpty())
+        {
+            this.log("übertragung gestartet");
+            this.Leer = false;
+            //this.Tick(this,this.Duration);
+            this.Work();
+        }
+            
+    }
+
+    Work()
+    {
+        this.log("Call Work()");
+        if (this.Schreibzeiger != this.Lesezeiger)
+        {   
+            this.Subscrition = on({id: this.BufferStates[this.Lesezeiger], change: 'any'}, obj => {
+                if (obj.state.ack)
+                {
+                    clearTimeout(this.TimeoutTimer);
+                    this.log("Ack");
+                    unsubscribe(this.Subscrition);
+                    this.Work();
+                }
+                else
+                {
+                    this.log("No Ack");
+                }
+            });
+
+            setState(this.BufferStates[this.Lesezeiger],this.BufferWerte[this.Lesezeiger]);
+
+            this.TimeoutTimer = setTimeout(this.Timeoutfunction.bind(null,this),this.Timeout); //Timer sofort neu starten
+
+            this.log("Lesezeiger: " + this.Lesezeiger + " setze " + this.BufferStates[this.Lesezeiger] + " auf: " + this.BufferWerte[this.Lesezeiger]);
+            this.Lesezeiger = (this.Lesezeiger +1)%100;
+        }
+        else
+        {
+            this.Leer = true;
+            this.log("Übertragung beendet");
+        }
+    }
+
+    Timeoutfunction(Object)
+    {
+        unsubscribe(Object.Subscrition);
+        Object.log("Timeout");     
+        Object.Work();   
+    }
+
+    Tick(Object, Duration)
+    {
+
+        Object.Work();
+
+        //Wenn weitere Befehle gesendet werden müssen => Funktion neu starten
+        if (!Object.isEmpty())
+        {
+            Object.log("Puffer ist nicht leer");
+            setTimeout(Object.Tick.bind(null,Object,Duration),Duration); //Timer sofort neu starten
+        }
+    }
+};
+
+
+
+class Telegram
+{
+    constructor(instanz,chatId,Debug = false)
+    {
+        this._instanz = instanz;
+        this._chatId = chatId;
+        this._commands = {};
+        this._debug = Debug;
+
+        on({id: this._instanz + "." + "communicate.request",change: "ne"},
+        obj =>
+        {
+            if (getState(this._instanz + "." + "communicate.requestChatId").val == this._chatId)
+            {
+                const regex = /\](\w+)$/;  // Erfasst alles nach dem "]"
+                const match = getState(this._instanz + "." + "communicate.request").val.match(regex);
+
+                if (match) 
+                {
+                    const command = this._commands[match[1]];
+                    if (command)
+                    {
+                        this.log("Telegramm Befehl: " + match[1] + " wird ausgeführt");
+                        command();
+                    }
+                    else
+                    {
+                        this.log("Befehl " + match[1] + " nicht gefunden");
+                    }
+
+                } else 
+                {
+                    console.warn("Kein gültiger Befehl gefunden");
+                }
+            }
+        });   
+    }
+
+    log(Message)
+    {
+        if (this._debug)
+        {
+            console.log(this._instanz + ": " + Message);
+        }
+    }
+
+    senden(nachricht)
+    {
+        sendTo(this._instanz, {text: nachricht, chatId: this._chatId});
+    }
+
+    bildSenden(pfad)
+    {
+        sendTo(this._instanz, pfad);
+    }
+
+    videoSenden(pfad)
+    {
+        sendTo(this._instanz, pfad);
+    }
+
+    registerCommand(commandName, callback) 
+    {
+        if (typeof callback !== 'function') 
+        {
+            this.log('Callback muss eine Funktion sein.');
+        }
+        else
+        {
+            this._commands[commandName] = callback;
+        }
+    }
+}
+
+class TimerManager {
+    static instances = []; // Statische Liste von Ausgang-Objekten
+    static intervalId5s = null; // Intervall-ID für das Timing
+    static intervalId60s = null; // Intervall-ID für das Timing
+
+    // Methode zum Registrieren von Ausgang-Objekten
+    static register(ausgang) {
+        TimerManager.instances.push(ausgang);
+    }
+
+    // Methode zum Starten des zentralen Timers
+    static start() {
+        if (TimerManager.intervalId5s) return; // Verhindere doppeltes Starten
+
+        TimerManager.intervalId5s = setInterval(() => {
+            let jetzt = new Date();
+            TimerManager.instances.forEach(obj => 
+            {
+                obj.timer5s(jetzt.getHours()*60*60+jetzt.getMinutes()*60+jetzt.getSeconds()); //Methode in Registrierten Objekten aufrufen
+            });
+        }, 5000); // Alle 5 Sekunden überprüfen
+
+        if (TimerManager.intervalId60s) return; // Verhindere doppeltes Starten
+
+        TimerManager.intervalId60s = setInterval(() => {
+            let jetzt = new Date();
+            TimerManager.instances.forEach(obj => 
+            {
+                obj.timer60s(jetzt.getHours()*60*60+jetzt.getMinutes()*60+jetzt.getSeconds()); //Methode in Registrierten Objekten aufrufen
+            });
+        }, 60000); // Alle 60 Sekunden überprüfen
+    }
+}
+
+TimerManager.start();
+
+class Device
+{
+    constructor(Name,Id)
+    {
+        this._Id = Id;
+        this._Name = Name;
+        this._Debug = Debug;
+    }
+
+    log(Message)
+    {
+        if (this._Debug)
+        {
+            console.log(this._Name+": " + Message);
+        }
+    }
+};
+
+class ZeitDevice extends Device
+{
+    static _FreigabeTimer;
+    static _ZeitAus;
+    static _Aus;
+
+    constructor(Name,Id)
+    {
+        super(Name,Id);
+        this._Schaltzeiten = new Map();
+        this._registred = false;
+    }
+
+    timerTrue(){};
+    timerFalse(){};
+    timerState(state){};
+
+    addTime(name,time = "00:00:00",state = false)
+    {
+        createState(PfadSetup+'.'+ this._Name + "." + name,time, false, {name: "Ausschaltverzögerung", desc:"Automation",type:"string"});
+        this._Schaltzeiten.set(name,state);
+        
+        if (!this._registred)
+        {
+            this._registred = true;
+            TimerManager.register(this);
+        }
+    }
+
+    add_DelayAus()
+    {
+        createState(PfadSetup+'.'+ this._Name + ".Ausschalverzögerung" ,"00:00:00", false, {name: "Ausschaltverzögerung", desc:"Automation",type:"string"});
+        
+        if (getBool2(this._Id))
+        {
+            this._ZeitAus = addToNow(getTime(PfadSetup+'.'+ this._Name + ".Ausschalverzögerung"));
+        }
+
+        on({id: this._Id},
+        obj =>
+        {
+            if (getState(this._Id))
+            {
+                this._ZeitAus = addToNow(getTime(PfadSetup+'.'+ this._Name + ".Ausschalverzögerung"));
+            }
+        });
+
+        if (!this._registred)
+        {
+            this._registred = true;
+            TimerManager.register(this);
+        }
+
+        this._Aus = true;
+    }
+
+    timer5s(Jetzt = 0)
+    {
+        if (this._ZeitAus != null)
+        {
+            if(Jetzt>this._ZeitAus && (Jetzt-this._ZeitAus)<60) //Tagesüberlauf beachten
+            {
+                this.timerFalse();
+                this._ZeitAus = null;
+            }
+        }
+
+        if (this._callback5s)
+        {
+            this._callback5s();
+        }
+    };
+
+    timer60s(Jetzt = 0)
+    {
+        this.log(this._Name + ": Timer 60s");
+        if (this._FreigabeTimer)
+        {
+            this.log(this._Name + ": Freigabe");
+            Jetzt = Jetzt-(Jetzt%60);
+            this._Schaltzeiten.forEach((state, name) => 
+            {
+                this.log(this._Name + ": Schaltzeit: " + name);
+                let Schaltzeit = getTime(PfadSetup +'.'+ this._Name + "." + name);
+                Schaltzeit = Schaltzeit-(Schaltzeit%60);
+                if (Jetzt == Schaltzeit)
+                {
+                    this.log(this._Name + ": schalten: " + state);
+                    this.timerState(state);
+                }
+            });
+        }
+
+        if (this._callback60s)
+        {
+            this._callback60s();
+        }
+    }; 
+
+    setFreigabeTimer(state)
+    {
+        this.log(this._Name + ": Timer Freigabe: " + state);
+        this._FreigabeTimer = state;
+        if(state)
+        {
+            this.setLastTime();
+        }
+
+        
+    }
+
+    setLastTime()
+    {
+        let Jetzt = addToNow(0);
+        Jetzt = Jetzt-(Jetzt%60);
+        let letzterState = false;
+
+        this._Schaltzeiten.forEach((state, name) => 
+        {
+            let Schaltzeit = getTime(PfadSetup +'.'+ this._Name + "." + name);
+            Schaltzeit = Schaltzeit-(Schaltzeit%60);
+            let letzteSchaltzeit = 0;
+            
+            if (Jetzt >= Schaltzeit && Schaltzeit>letzteSchaltzeit)
+            {
+                letzteSchaltzeit = Schaltzeit;
+                letzterState = state; 
+            }
+        });
+
+        this.timerState(letzterState);
+    }
+
+    setCallback5s(callback)
+    {
+        if (!this._registred)
+        {
+            this._registred = true;
+            TimerManager.register(this);
+        }
+
+        this._callback5s = callback;     
+    }
+
+    setCallback60s(callback)
+    {
+         if (!this._registred)
+        {
+            this._registred = true;
+            TimerManager.register(this);
+        } 
+
+        this._callback60s = callback;       
+    }
+
+};
+
+class FritzBox
+{
+    Ip;
+    User;
+    Password;
+    Debug;
+    Liste;
+    Active;
+
+    headers;
+    secChallenge;
+    secMd5;
+    secLogin;
+    secSid;
+    secProfileNames = [];
+    secProfileIds   = [];
+    secDeviceNames  = [];
+    secDeviceIds    = [];
+    JsonList        = "";
+    hexcase = 0;   /* hex output format. 0 - lowercase; 1 - uppercase        */
+    b64pad  = "";  /* base-64 pad character. "=" for strict RFC compliance   */
+
+    InternetAn = "filtprof3";
+    InternetAus = "filtprof1371";
+
+    Debugging = false;
+    ListOnly = false;
+    CreateList = false;
+
+    constructor (IP,User,Password,Debug = false,ListOnly = false)
+    {
+        this.Ip = IP;
+        this.User = User;
+        this.Password = Password;
+        this.log("Fritzbox für IP: " + this.Ip + " erstellt");
+        this.Debug = Debug;
+        this.Liste = new Map();
+        this.Active = false;
+        this.ListOnly = ListOnly;
+        this.headers = { 
+                            'Content-Type': 'application/x-www-form-urlencoded', 
+                            'User-Agent': 'curl/7.64.0', 
+                            'Accept': '*/*'
+                        }; 
+
+        this.log("Fritzbox Objekt erstellt für " +  this.Ip);
+
+        if (this.ListOnly)
+        {
+            this.getFbChallenge();
+        }
+
+
+    }
+
+    log(Message)
+    {
+        if (this.Debug)
+        {
+            console.log("FritzBox: " + Message);
+        }
+    }
+
+    SetzeInternet(name, state) 
+    {
+        this.log("Setze Internet: " + name + " auf " + state);
+        this.Liste.set(name, state);
+        if (!this.Active)
+        {
+            this.Active = true;
+            this.CheckListe();
+        }
+    }
+
+    CheckListe()
+    {
+        if (this.Liste.size != 0)
+        {
+            const [name, state] = this.Liste.entries().next().value;
+            this.SetDevice(name, state);
+            this.log("Set Device: " + name);
+        }
+        else
+        {
+            this.Active = false;
+        }
+    }
+
+    SetDevice(Device,Internet)
+    {
+        this.Device = Device;
+        if (Internet)
+        {
+            this.Profile = this.InternetAn;
+        }
+        else
+        {
+            this.Profile = this.InternetAus;
+        }
+        this.getFbChallenge();
+    }
+
+    hex_md5(s)    { return this.rstr2hex(this.rstr_md5(this.str2rstr_utf8(s))); }
+    b64_md5(s)    { return this.rstr2b64(this.rstr_md5(this.str2rstr_utf8(s))); }
+    any_md5(s, e) { return this.rstr2any(this.rstr_md5(this.str2rstr_utf8(s)), e); }
+    
+    hex_hmac_md5(k, d)
+    { return this.rstr2hex(this.rstr_hmac_md5(this.str2rstr_utf8(k), this.str2rstr_utf8(d))); }
+    b64_hmac_md5(k, d)
+    { return this.rstr2b64(this.rstr_hmac_md5(this.str2rstr_utf8(k), this.str2rstr_utf8(d))); }
+    any_hmac_md5(k, d, e)
+    { return this.rstr2any(this.rstr_hmac_md5(this.str2rstr_utf8(k), this.str2rstr_utf8(d)), e); }
+ 
+    /*
+    * Perform a simple self-test to see if the VM is working
+    */
+    md5_vm_test()
+    {
+    return this.hex_md5("abc").toLowerCase() == "900150983cd24fb0d6963f7d28e17f72";
+    }
+ 
+    /*
+    * Calculate the MD5 of a raw string
+    */
+    rstr_md5(s)
+    {
+    return this.binl2rstr(this.binl_md5(this.rstr2binl(s), s.length * 8));
+    }
+ 
+    /*
+    * Calculate the HMAC-MD5, of a key and some data (raw strings)
+    */
+    rstr_hmac_md5(key, data)
+    {
+    var bkey = this.rstr2binl(key);
+    if(bkey.length > 16) bkey = this.binl_md5(bkey, key.length * 8);
+    
+    var ipad = Array(16), opad = Array(16);
+    for(var i = 0; i < 16; i++)
+    {
+        ipad[i] = bkey[i] ^ 0x36363636;
+        opad[i] = bkey[i] ^ 0x5C5C5C5C;
+    }
+    
+    var hash = this.binl_md5(ipad.concat(this.rstr2binl(data)), 512 + data.length * 8);
+    return this.binl2rstr(this.binl_md5(opad.concat(hash), 512 + 128));
+    }
+ 
+    /*
+    * Convert a raw string to a hex string
+    */
+    rstr2hex(input)
+    {
+    try { this.hexcase } catch(e) { this.hexcase=0; }
+    var hex_tab = this.hexcase ? "0123456789ABCDEF" : "0123456789abcdef";
+    var output = "";
+    var x;
+    for(var i = 0; i < input.length; i++)
+    {
+        x = input.charCodeAt(i);
+        output += hex_tab.charAt((x >>> 4) & 0x0F)
+            +  hex_tab.charAt( x        & 0x0F);
+    }
+    return output;
+    }
+ 
+    /*
+    * Convert a raw string to a base-64 string
+    */
+    rstr2b64(input)
+    {
+    try { this.b64pad } catch(e) { this.b64pad=''; }
+    var tab = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    var output = "";
+    var len = input.length;
+    for(var i = 0; i < len; i += 3)
+    {
+        var triplet = (input.charCodeAt(i) << 16)
+                    | (i + 1 < len ? input.charCodeAt(i+1) << 8 : 0)
+                    | (i + 2 < len ? input.charCodeAt(i+2)      : 0);
+        for(var j = 0; j < 4; j++)
+        {
+        if(i * 8 + j * 6 > input.length * 8) output += this.b64pad;
+        else output += tab.charAt((triplet >>> 6*(3-j)) & 0x3F);
+        }
+    }
+    return output;
+    }
+ 
+    /*
+    * Convert a raw string to an arbitrary string encoding
+    */
+    rstr2any(input, encoding)
+    {
+    var divisor = encoding.length;
+    var i, j, q, x, quotient;
+    
+    /* Convert to an array of 16-bit big-endian values, forming the dividend */
+    var dividend = Array(Math.ceil(input.length / 2));
+    for(i = 0; i < dividend.length; i++)
+    {
+        dividend[i] = (input.charCodeAt(i * 2) << 8) | input.charCodeAt(i * 2 + 1);
+    }
+    
+    /*
+    * Repeatedly perform a long division. The binary array forms the dividend,
+    * the length of the encoding is the divisor. Once computed, the quotient
+    * forms the dividend for the next step. All remainders are stored for later
+    * use.
+    */
+    var full_length = Math.ceil(input.length * 8 /
+                                        (Math.log(encoding.length) / Math.log(2)));
+    var remainders = Array(full_length);
+    for(j = 0; j < full_length; j++)
+    {
+        quotient = Array();
+        x = 0;
+        for(i = 0; i < dividend.length; i++)
+        {
+        x = (x << 16) + dividend[i];
+        q = Math.floor(x / divisor);
+        x -= q * divisor;
+        if(quotient.length > 0 || q > 0)
+            quotient[quotient.length] = q;
+        }
+        remainders[j] = x;
+        dividend = quotient;
+    }
+    
+    /* Convert the remainders to the output string */
+    var output = "";
+    for(i = remainders.length - 1; i >= 0; i--)
+        output += encoding.charAt(remainders[i]);
+    
+    return output;
+    }
+    
+    /*
+    * Encode a string as utf-8.
+    * For efficiency, this assumes the input is valid utf-16.
+    */
+    str2rstr_utf8(input)
+    {
+    var output = "";
+    var i = -1;
+    var x, y;
+    
+    while(++i < input.length)
+    {
+        /* Decode utf-16 surrogate pairs */
+        x = input.charCodeAt(i);
+        y = i + 1 < input.length ? input.charCodeAt(i + 1) : 0;
+        if(0xD800 <= x && x <= 0xDBFF && 0xDC00 <= y && y <= 0xDFFF)
+        {
+        x = 0x10000 + ((x & 0x03FF) << 10) + (y & 0x03FF);
+        i++;
+        }
+    
+        /* Encode output as utf-8 */
+        if(x <= 0x7F)
+        output += String.fromCharCode(x);
+        else if(x <= 0x7FF)
+        output += String.fromCharCode(0xC0 | ((x >>> 6 ) & 0x1F),
+                                        0x80 | ( x         & 0x3F));
+        else if(x <= 0xFFFF)
+        output += String.fromCharCode(0xE0 | ((x >>> 12) & 0x0F),
+                                        0x80 | ((x >>> 6 ) & 0x3F),
+                                        0x80 | ( x         & 0x3F));
+        else if(x <= 0x1FFFFF)
+        output += String.fromCharCode(0xF0 | ((x >>> 18) & 0x07),
+                                        0x80 | ((x >>> 12) & 0x3F),
+                                        0x80 | ((x >>> 6 ) & 0x3F),
+                                        0x80 | ( x         & 0x3F));
+    }
+    return output;
+    }
+
+
+    str2rstr_utf16le(input)
+    {
+    var output = "";
+    for(var i = 0; i < input.length; i++)
+        output += String.fromCharCode( input.charCodeAt(i)        & 0xFF,
+                                    (input.charCodeAt(i) >>> 8) & 0xFF);
+    return output;
+    }
+ 
+    str2rstr_utf16be(input)
+    {
+    var output = "";
+    for(var i = 0; i < input.length; i++)
+        output += String.fromCharCode((input.charCodeAt(i) >>> 8) & 0xFF,
+                                    input.charCodeAt(i)        & 0xFF);
+    return output;
+    }
+
+    rstr2binl(input)
+    {
+    var output = Array(input.length >> 2);
+    for(var i = 0; i < output.length; i++)
+        output[i] = 0;
+    for(var i = 0; i < input.length * 8; i += 8)
+        output[i>>5] |= (input.charCodeAt(i / 8) & 0xFF) << (i%32);
+    return output;
+    }
+    
+    /*
+    * Convert an array of little-endian words to a string
+    */
+    binl2rstr(input)
+    {
+    var output = "";
+    for(var i = 0; i < input.length * 32; i += 8)
+        output += String.fromCharCode((input[i>>5] >>> (i % 32)) & 0xFF);
+    return output;
+    }
+    
+    /*
+    * Calculate the MD5 of an array of little-endian words, and a bit length.
+    */
+    binl_md5(x, len)
+    {
+    /* append padding */
+    x[len >> 5] |= 0x80 << ((len) % 32);
+    x[(((len + 64) >>> 9) << 4) + 14] = len;
+    
+    var a =  1732584193;
+    var b = -271733879;
+    var c = -1732584194;
+    var d =  271733878;
+    
+    for(var i = 0; i < x.length; i += 16)
+    {
+        var olda = a;
+        var oldb = b;
+        var oldc = c;
+        var oldd = d;
+    
+        a = this.md5_ff(a, b, c, d, x[i+ 0], 7 , -680876936);
+        d = this.md5_ff(d, a, b, c, x[i+ 1], 12, -389564586);
+        c = this.md5_ff(c, d, a, b, x[i+ 2], 17,  606105819);
+        b = this.md5_ff(b, c, d, a, x[i+ 3], 22, -1044525330);
+        a = this.md5_ff(a, b, c, d, x[i+ 4], 7 , -176418897);
+        d = this.md5_ff(d, a, b, c, x[i+ 5], 12,  1200080426);
+        c = this.md5_ff(c, d, a, b, x[i+ 6], 17, -1473231341);
+        b = this.md5_ff(b, c, d, a, x[i+ 7], 22, -45705983);
+        a = this.md5_ff(a, b, c, d, x[i+ 8], 7 ,  1770035416);
+        d = this.md5_ff(d, a, b, c, x[i+ 9], 12, -1958414417);
+        c = this.md5_ff(c, d, a, b, x[i+10], 17, -42063);
+        b = this.md5_ff(b, c, d, a, x[i+11], 22, -1990404162);
+        a = this.md5_ff(a, b, c, d, x[i+12], 7 ,  1804603682);
+        d = this.md5_ff(d, a, b, c, x[i+13], 12, -40341101);
+        c = this.md5_ff(c, d, a, b, x[i+14], 17, -1502002290);
+        b = this.md5_ff(b, c, d, a, x[i+15], 22,  1236535329);
+    
+        a = this.md5_gg(a, b, c, d, x[i+ 1], 5 , -165796510);
+        d = this.md5_gg(d, a, b, c, x[i+ 6], 9 , -1069501632);
+        c = this.md5_gg(c, d, a, b, x[i+11], 14,  643717713);
+        b = this.md5_gg(b, c, d, a, x[i+ 0], 20, -373897302);
+        a = this.md5_gg(a, b, c, d, x[i+ 5], 5 , -701558691);
+        d = this.md5_gg(d, a, b, c, x[i+10], 9 ,  38016083);
+        c = this.md5_gg(c, d, a, b, x[i+15], 14, -660478335);
+        b = this.md5_gg(b, c, d, a, x[i+ 4], 20, -405537848);
+        a = this.md5_gg(a, b, c, d, x[i+ 9], 5 ,  568446438);
+        d = this.md5_gg(d, a, b, c, x[i+14], 9 , -1019803690);
+        c = this.md5_gg(c, d, a, b, x[i+ 3], 14, -187363961);
+        b = this.md5_gg(b, c, d, a, x[i+ 8], 20,  1163531501);
+        a = this.md5_gg(a, b, c, d, x[i+13], 5 , -1444681467);
+        d = this.md5_gg(d, a, b, c, x[i+ 2], 9 , -51403784);
+        c = this.md5_gg(c, d, a, b, x[i+ 7], 14,  1735328473);
+        b = this.md5_gg(b, c, d, a, x[i+12], 20, -1926607734);
+    
+        a = this.md5_hh(a, b, c, d, x[i+ 5], 4 , -378558);
+        d = this.md5_hh(d, a, b, c, x[i+ 8], 11, -2022574463);
+        c = this.md5_hh(c, d, a, b, x[i+11], 16,  1839030562);
+        b = this.md5_hh(b, c, d, a, x[i+14], 23, -35309556);
+        a = this.md5_hh(a, b, c, d, x[i+ 1], 4 , -1530992060);
+        d = this.md5_hh(d, a, b, c, x[i+ 4], 11,  1272893353);
+        c = this.md5_hh(c, d, a, b, x[i+ 7], 16, -155497632);
+        b = this.md5_hh(b, c, d, a, x[i+10], 23, -1094730640);
+        a = this.md5_hh(a, b, c, d, x[i+13], 4 ,  681279174);
+        d = this.md5_hh(d, a, b, c, x[i+ 0], 11, -358537222);
+        c = this.md5_hh(c, d, a, b, x[i+ 3], 16, -722521979);
+        b = this.md5_hh(b, c, d, a, x[i+ 6], 23,  76029189);
+        a = this.md5_hh(a, b, c, d, x[i+ 9], 4 , -640364487);
+        d = this.md5_hh(d, a, b, c, x[i+12], 11, -421815835);
+        c = this.md5_hh(c, d, a, b, x[i+15], 16,  530742520);
+        b = this.md5_hh(b, c, d, a, x[i+ 2], 23, -995338651);
+    
+        a = this.md5_ii(a, b, c, d, x[i+ 0], 6 , -198630844);
+        d = this.md5_ii(d, a, b, c, x[i+ 7], 10,  1126891415);
+        c = this.md5_ii(c, d, a, b, x[i+14], 15, -1416354905);
+        b = this.md5_ii(b, c, d, a, x[i+ 5], 21, -57434055);
+        a = this.md5_ii(a, b, c, d, x[i+12], 6 ,  1700485571);
+        d = this.md5_ii(d, a, b, c, x[i+ 3], 10, -1894986606);
+        c = this.md5_ii(c, d, a, b, x[i+10], 15, -1051523);
+        b = this.md5_ii(b, c, d, a, x[i+ 1], 21, -2054922799);
+        a = this.md5_ii(a, b, c, d, x[i+ 8], 6 ,  1873313359);
+        d = this.md5_ii(d, a, b, c, x[i+15], 10, -30611744);
+        c = this.md5_ii(c, d, a, b, x[i+ 6], 15, -1560198380);
+        b = this.md5_ii(b, c, d, a, x[i+13], 21,  1309151649);
+        a = this.md5_ii(a, b, c, d, x[i+ 4], 6 , -145523070);
+        d = this.md5_ii(d, a, b, c, x[i+11], 10, -1120210379);
+        c = this.md5_ii(c, d, a, b, x[i+ 2], 15,  718787259);
+        b = this.md5_ii(b, c, d, a, x[i+ 9], 21, -343485551);
+    
+        a = this.safe_add(a, olda);
+        b = this.safe_add(b, oldb);
+        c = this.safe_add(c, oldc);
+        d = this.safe_add(d, oldd);
+    }
+    return Array(a, b, c, d);
+    }
+    
+    /*
+    * These functions implement the four basic operations the algorithm uses.
+    */
+    md5_cmn(q, a, b, x, s, t)
+    {
+    return this.safe_add(this.bit_rol(this.safe_add(this.safe_add(a, q), this.safe_add(x, t)), s),b);
+    }
+
+    md5_ff(a, b, c, d, x, s, t)
+    {
+    return this.md5_cmn((b & c) | ((~b) & d), a, b, x, s, t);
+    }
+
+    md5_gg(a, b, c, d, x, s, t)
+    {
+    return this.md5_cmn((b & d) | (c & (~d)), a, b, x, s, t);
+    }
+
+    md5_hh(a, b, c, d, x, s, t)
+    {
+    return this.md5_cmn(b ^ c ^ d, a, b, x, s, t);
+    }
+
+    md5_ii(a, b, c, d, x, s, t)
+    {
+    return this.md5_cmn(c ^ (b | (~d)), a, b, x, s, t);
+    }
+    
+    /*
+    * Add integers, wrapping at 2^32. This uses 16-bit operations internally
+    * to work around bugs in some JS interpreters.
+    */
+    safe_add(x, y)
+    {
+    var lsw = (x & 0xFFFF) + (y & 0xFFFF);
+    var msw = (x >> 16) + (y >> 16) + (lsw >> 16);
+    return (msw << 16) | (lsw & 0xFFFF);
+    }
+    
+    /*
+    * Bitwise rotate a 32-bit number to the left.
+    */
+    bit_rol(num, cnt)
+    {
+    return (num << cnt) | (num >>> (32 - cnt));
+    }
+
+    getFbChallenge()
+    {
+        this.log("function getFbChallenge");
+        httpGet
+        ('http://' + this.Ip + '/login_sid.lua?username=' + this.User,{
+            headers:    this.headers
+            }, (error, body) => {
+            if (error) log(error, 'error');
+            this.log(body.data);
+            // https://developer.mozilla.org/de/docs/Web/JavaScript/Reference/Global_Objects/RegExp
+            // <?xml version="1.0" encoding="utf-8"?><SessionInfo><SID>0000000000000000</SID><Challenge>d36de231</Challenge><BlockTime>0</BlockTime><Rights></Rights></SessionI
+            this.secChallenge = body.data.match(/Challenge>(.*)<\/Challenge/)[1];
+            this.log(" > Challenge : " + this.secChallenge);
+    
+            var uft16le = this.str2rstr_utf16le(this.secChallenge + "-" + this.Password );
+            var md5     = this.rstr_md5(uft16le);
+            this.secMd5      = this.rstr2hex(md5);
+                    
+            this.log(" > MD5       : " + this.secMd5);   
+    
+            // response="${challenge}-${md5}"
+            // sid=$(curl -i -s -k -d "response=${response}&username=" "http://$1" | grep -Po -m 1 '(?<=sid=)[a-f\d]+' | tail -1)
+            this.secLogin = "response=" + this.secChallenge + "-" + this.secMd5 + "&username=" + this.User;
+    
+            this.log(" > Login     : " + this.secLogin);
+    
+            this.getFbSid();
+        });
+    }
+
+
+    // Get the SID from the Fritzbox
+    getFbSid() {
+        this.log("function getFbSid");
+        //this.log('httpPost typeof: ' + typeof httpPost);
+        //this.log('httpPost function content:\n' + httpPost.toString());
+        httpPost('http://' + this.Ip + '/login_sid.lua',
+        this.secLogin,
+        {     
+            headers:  this.headers
+        }, (error, response ) => {
+            this.log(response.data);
+            if (error) log(error, 'error');
+            // SID filtern 
+            // "sid":"c503b24dae458086"
+            try {
+                //this.secSid = response.data.match(/\"sid\":\"(.*)\"/)[1];
+                this.secSid = response.data.match(/<SID>(.*?)<\/SID>/)[1];
+            }
+            catch (e) {
+                if (this.secSid == undefined) {
+                    this.log("Your login was not successful. End Script " + Error)
+                    return;
+                }
+            }
+    
+            this.log(" > SID       : " + this.secSid);
+    
+            //getFbDeviceInfos();
+            this.getFbProfiles();
+        });
+    } 
+    
+    // TBD: 
+    // Netzwerkinfos mit allen Devices lesen: 
+    // var req = "xhr=1&sid=" + secSid + "&lang=de&page=netDev&xhrId=cleanup&useajax=1&no_sidrenew=" 
+    getFbDeviceInfos(){
+        this.log("function getFbDeviceInfos");
+        var req = "xhr=1&sid=" + this.secSid + "&lang=de&page=netDev&xhrId=cleanup&useajax=1&no_sidrenew=" 
+    
+        httpPost('http://' +this.Ip + '/data.lua',req,
+        {
+            headers:    this.headers 
+        }, (error, response) => {
+            if (error) log(error, 'error');
+            this.log(response.data);
+        });    
+    }
+ 
+    // Get all Profiles from the Fritzbox
+    getFbProfiles() {
+        this.log("function getFbProfiles");
+        // #curl -d "xhr=1&sid=${sid}&lang=de&no_sidrenew=&page=kidPro" "http://$1/data.lua"
+        var req = "xhr=1&sid=" + this.secSid + "&lang=de&no_sidrenew=&page=kidPro";
+        var match;
+    
+        httpPost('http://' + this.Ip + '/data.lua',req,
+        {
+            headers:    this.headers, 
+        }, (error, response) => {
+            if (error) log(error, 'error');
+            
+            if (this.Debugging){
+                this.log(" > response.body : \n" + response.data);
+            }
+    
+            this.secProfileIds   = [];
+            this.secProfileNames = [];
+    
+            this.log(" > Decode Names")
+            var rx = new RegExp( /class=\"name\"\stitle=\"([a-zA-Z0-9 äöüÄÖÜ\-\_\.]*)\"\sdatalabel/g );
+            while( (match = rx.exec( response.data )) != null ) {
+                this.secProfileNames.push(match[1]);
+            }
+            if (this.Debugging){
+                this.log(" > secProfileNames : \n" + this.secProfileNames);
+            }
+    
+            this.log(" > Decode Filters")
+            // submit" name="edit" value="
+            rx = new RegExp( /submit\"\sname=\"edit\"\svalue=\"([a-zA-Z0-9 äöüÄÖÜ\-\_\.]*)\"\sclass=\"icon/g );
+            while( (match = rx.exec( response.data )) != null ) {
+                this.secProfileIds.push(match[1]);
+            }
+            if (this.Debugging){
+                this.log(" > secProfileIds : \n" + this.secProfileIds);
+            }
+    
+            if (this.ListOnly) {
+                this.log("Filter Count : " + this.secProfileIds.length);
+                for (var i = 0; i < this.secProfileIds.length; i++) {
+                    this.log("Filter named '"+ this.secProfileNames[i] + "' has ID : " + this.secProfileIds[i]);
+                }
+            }
+    
+            this.getFbDevices();
+        });
+    }
+ 
+    // IMPORTANT: 
+    // The DeviceId changes when you switch the profile. 
+    // If you use default profiles it is something like "landevice308962"
+    // If you use your own profiles it is something like "user7749"
+    getFbDevices() {
+        this.log("function getFbDevices");
+        var match;
+        // xhr=1&sid=5f5ba302815594d8&lang=de&no_sidrenew=&page=kidLis
+        var req = "xhr=1&sid=" + this.secSid + "&lang=de&no_sidrenew=&page=kidLis";
+
+        httpPost('http://' + this.Ip + '/data.lua',req,
+        {
+            headers:  this.headers,
+            timeout: 10000
+        }, (error, response) => {
+            if (error) this.log("HTTP Fehler: " + error);
+            if (this.Debugging){
+                this.log(" > response.data : \n" + response.data);
+            }
+    
+            // TESTING
+            //body = getState("Global.0.Testing.StringValue").val;
+    
+            this.secDeviceNames = [];
+            this.secDeviceIds   = [];
+    
+            this.log(" > Decode Device Names")
+            var rx = /class=\"name"\stitle=\"([^"]*)\"\sdatalabel/g;
+            //var rx = new RegExp( /class=\"name"\stitle=\"([a-zA-Z0-9 äöüÄÖÜ\-\_\.]*)\"\sdatalabel/g );
+            while( (match = rx.exec( response.data )) != null ) {
+                this.secDeviceNames.push(match[1]);
+            }
+            if (this){
+                this.log(" > secDeviceNames : \n" + this.secDeviceNames);
+            }
+    
+            this.log(" > Decode Device Ids")
+            
+            rx = new RegExp( /name=\"profile:([a-zA-Z0-9 äöüÄÖÜ\-\_\.]*)\"><option/g );
+            while( (match = rx.exec( response.data )) != null ) {
+                this.secDeviceIds.push(match[1]);
+            }
+            if (this.Debugging){
+                this.log(" > secDeviceIds : \n" + this.secDeviceIds);
+            }
+            
+            if (this.ListOnly) {
+                this.log("Device Count : " + this.secDeviceIds.length);
+                for (var i = 0; i < this.secDeviceNames.length; i++) {
+                    this.log(i + " - Device named '"+ this.secDeviceNames[i] + "' has ID : " + this.secDeviceIds[i]);
+                }
+            }
+    
+            if (!this.ListOnly) { 
+                this.setFbSperre(); 
+            } else { 
+                this.log("DONE : Listmode - No Device blocking ..."); 
+            }
+        });
+    }
+ 
+    //curl -d "sid=${sid}&edit=$3&time=$4&budget=unlimited&apply=&page=kids_profileedit" "http://$1/data.lua" >/dev/null 2>&1
+    setFbSperre() {
+        this.log("function setFbSperre");
+        
+        // Device suchen ... 
+        var devId = -1;
+        for (var i = 0; i < this.secDeviceNames.length; i++) {
+            if (this.secDeviceNames[i] == this.Device) {
+                devId = i;
+            }
+        }
+        
+        this.log(" > Device Nr   : " + devId); 
+        this.log(" > Device ID   : " + this.secDeviceIds[devId]); 
+        this.log(" > Device Name : " + this.secDeviceNames[devId]);
+        //var profile = "filtprof4";
+        //var profile = "filtprof3079";
+    
+        // xhr=1&sid=b46f3d48b3b0fcc2&lang=de&no_sidrenew=&profile%3Alandevice308962=filtprof4&apply=&oldpage=%2Finternet%2Fkids_userlist.lua
+        var req2 = "xhr=1&sid=" + this.secSid + "&lang=de&no_sidrenew=&profile%3A" + this.secDeviceIds[devId] + "=" + this.Profile + "&apply=&oldpage=%2Finternet%2Fkids_userlist.lua";
+        this.log(" > req : " + req2);
+
+        httpPost('http://' + this.Ip + '/data.lua',req2,
+        {
+            headers:    this.headers, 
+        }, (error, response) => {
+            if (error) log(error, 'error');
+            if (this.Debugging){
+                this.log(" > response : \n" + response.data);
+            }
+    
+            this.log("Change done. Check your FB / Device if it worked :-)");
+            this.Liste.delete(this.Device);
+            this.CheckListe();
+            if (this.CreateList) {
+                this.getFbDeviceFilterList();
+            }
+        });      
+    }
+    
+    getFbDeviceFilterList() {
+        this.log("function getFbDeviceFilterList");
+        
+        // xhr=1&sid=e2d99419592fb780&lang=de&no_sidrenew=&page=kidLis
+        var req = "xhr=1&sid=" + this.secSid + "&lang=de&no_sidrenew=&page=kidLis";
+        var match;
+    
+        httpPost('http://' + this.Ip + '/data.lua',req,
+        {
+            headers:    this.headers, 
+        }, (error, response) => {
+            //if (error) log(error, 'error');
+            //this.log(response.body);
+    
+            this.JsonList = "";
+            var tmpDevices      = [];
+            var tmpUsage        = [];
+            var tmpProfilesId   = [];
+            var tmpProfilesName = [];
+            var tmpTimes        = [];
+    
+            // TESTING
+            //body = getState("Global.0.Testing.StringValue").val;
+            
+            this.log(" > Decode Device Names")
+            var rx = new RegExp(/class=\"name"\stitle=\"([a-zA-Z0-9 äöüÄÖÜ\-\_\.]*)\"\sdatalabel/g);
+            while ((match = rx.exec(response.data)) != null) {
+                tmpDevices.push(match[1]);
+            }
+            //this.log(" > " + tmpDevices);
+    
+            this.log(" > Decode Device Profile ID");
+            //rx = new RegExp(/button\s.*?value=\"([a-zA-Z0-9 äöüÄÖÜ]*?)\"/g);
+            rx = new RegExp(/option\svalue=\"([a-zA-Z0-9 äöüÄÖÜ\-]*?)\"\sselected/g);
+            while ((match = rx.exec(response.data)) != null) {
+                tmpProfilesId.push(match[1]);
+            }
+            //this.log(" > " + tmpProfilesId);
+    
+            this.log(" > Decode Device Profile Names");
+            for (var i = 0; i < tmpProfilesId.length; i++) {
+                for (var j = 0; j < this.secProfileIds.length; j++) { 
+                    //this.log(tmpProfilesId[i] + " > " + secProfileIds[j]);
+                    if (tmpProfilesId[i] == this.secProfileIds[j]){
+                        tmpProfilesName.push(this.secProfileNames[j]);
+                    }
+                }
+            }
+            //this.log(" > " + tmpProfilesName);
+    
+            this.log(" > Decode Internetnutzung")
+            rx = new RegExp(/td\sdatalabel=\"[a-zA-Z0-9 äöüÄÖÜ\-]+\"\sclass=\"usage\">(.*?)<\/td>/g);
+            while ((match = rx.exec(response.data)) != null) { 
+                var tmp = match[1];
+                tmp = tmp.replace("<span>", "").replace("<\/span>", "");
+                tmpUsage.push(tmp);
+            }
+            //this.log(" > " + tmpUsage);
+    
+            this.log(" > Decode Times")
+            rx = new RegExp(/td\sdatalabel=\"[a-zA-Z0-9 äöüÄÖÜ\-]+\"\sclass=\"bar\stime\">(.*?)<\/td>/g);
+            while ((match = rx.exec(response.data)) != null) {
+                var tmp = match[1];
+                if (tmp.includes("\"")) {
+                    tmp = tmp.replace("<span title=\"", "");
+                    tmp = tmp.slice(0, tmp.indexOf("\""));
+                    tmpTimes.push(tmp);
+                } else {
+                    tmpTimes.push(tmp);
+                }
+            }
+            //this.log(" > " + tmpTimes);
+    
+            // this.log("Device Count : " + secDeviceIds.length);
+            this.JsonList = "[";
+            for (var i = 0; i < tmpDevices.length; i++) {
+                this.JsonList += "{";
+                this.JsonList += "\"Device\": \"" + tmpDevices[i] + "\"," 
+                this.JsonList += "\"Profile ID\": \"" + tmpProfilesId[i] + "\","
+                this.JsonList += "\"Profile Name\": \"" + tmpProfilesName[i] + "\","
+                this.JsonList += "\"Usage\": \"" + tmpUsage[i] + "\","
+                this.JsonList += "\"Time\": \"" + tmpTimes[i] + "\""
+                if (i != tmpDevices.length - 1) { this.JsonList += "},"; } else { this.JsonList += "}"; }
+            }
+            this.JsonList += "]";
+    
+            this.log("DONE : List generated ...");
+        }); 
+    }
+};
+
+class Astro extends Device
+{
+    static _Callbacks = [];
+
+    constructor(Name,Id)
+    {
+        super(Name,Id);
+
+        on({id: this._Id + ".08 - dusk"},
+        obj =>
+        {
+            Astro._Callbacks.forEach(callback => 
+            {
+                callback();
+            });    
+        });   
+    }
+
+    getState()
+    {
+        return getState('javascript.0.Astro.Tageszeit.currentNumber').val;
+        /*
+        "Nacht"
+        "Morgendämmerung"
+        "Morgen"
+        "Vormittag"
+        "Mittag"
+        "Nachmittag"
+        "Abenddämmerung"
+        "Abend"
+        */
+    }
+
+    isDark()
+    {
+        return !getState('javascript.0.Astro.Astrotag').val;
+    }
+
+    isDay()
+    {
+        return getState('javascript.0.Astro.Astrotag').val;
+    }
+
+    addCallback(func)
+    {
+        Astro._Callbacks.push(func);
+    }
+
+    schiebeSonnenaufgangVor(Zeit)
+    {
+        return timeToString(addTimes(stringToTime(getState(this._Id + ".01 - sunrise").val + ":00"),stringToTime(Zeit)));
+    }
+
+    schiebeSonnenaufgangZurueck(Zeit)
+    {
+        return timeToString(subTimes(stringToTime(getState(this._Id + ".01 - sunrise").val + ":00"),stringToTime(Zeit)));
+    }
+
+    schiebeSonnenuntergangVor(Zeit)
+    {
+        return timeToString(addTimes(stringToTime(getState(this._Id + ".08 - dusk").val + ":00"),stringToTime(Zeit)));
+    }
+
+    schiebeSonnenuntergangZurueck(Zeit)
+    {
+        return timeToString(subTimes(stringToTime(getState(this._Id + ".08 - dusk").val + ":00"),stringToTime(Zeit)));
+    }
+}
+
+class VW
+{
+    constructor(name,instanz,Debug = true)
+    {
+        this._Name = name;
+        this._instanz = instanz;
+        this._debug = Debug;
+
+        createState(PfadSetup+'.'+ this._Name + ".Standklimatisierung"," ", false, {name: "Standklimatisierung ein", desc:"Automation",type:"boolean"});
+        createState(PfadSetup+'.'+ this._Name + ".StandklimatisierungMinSoC"," ", false, {name: "Standklimatisierung min SoC", desc:"Automation",type:"number"});
+
+        on({id: this._instanz + "." + "status.climatisationStatus.climatisationState",change: "ne"},
+        obj =>
+        {
+            let state = getState(this._instanz + "." + "status.climatisationStatus.climatisationState").val;
+            this.log(state);
+        });
+
+        //this.klimatisierung_Ein()   
+    }
+
+    klimatisierung_Ein()
+    {
+        setState(this._instanz + "." + "remote.climatisation",true);
+    }
+
+    klimatisierung_Aus()
+    {
+        setState(this._instanz + "." + "remote.climatisation",false);
+    }
+
+    log(Message)
+    {
+        if (this._debug)
+        {
+            console.log(this._Name + ": " + Message);
+        }
+    }
+}
+
+class IobAdapter
+{
+    constructor(Name,Id)
+    {
+        this._Id = Id;
+        this._Name = Name;
+    }
+
+    get_State()
+    {
+        let _Adapter = getObject(this._Id);
+        return _Adapter.common.enabled
+    }
+
+    set_State(state)
+    {
+        let _Adapter = getObject(this._Id);
+        if (_Adapter.type === "instance")
+        {
+            _Adapter.common.enabled = state;
+            // @ts-ignore
+            setObject(this._Id,_Adapter);
+        }  
+    }
+
+    enable()
+    {
+        let _Adapter = getObject(this._Id);
+        if (_Adapter.type === "instance")
+        {
+            _Adapter.common.enabled = true;
+            // @ts-ignore
+            setObject(this._Id,_Adapter);
+        }
+    }
+
+    disable()
+    {
+        let _Adapter = getObject(this._Id);
+        console.log(_Adapter.type);
+        if (_Adapter.type === "instance")
+        {
+            _Adapter.common.enabled = false;
+            // @ts-ignore
+            setObject(this._Id,_Adapter);
+        }
+    }
+
+    restart(delay = 1 /*s*/)
+    {
+        this.disable();
+        setTimeout(obj =>
+        {
+            this.enable();
+        },delay * 1000);   
+    }
+}
+
+class RingDoorBell extends Device
+{
+    constructor(Name,Id)
+    {
+        super(Name,Id);
+    }  
+
+    set_Callback_Klingel(callback)
+    {
+        this._callbackKlingel = callback;
+        on({id: this._Id + ".Events.doorbell",change: "gt"},
+        obj =>
+        {
+            this._callbackKlingel();
+        });      
+    }    
+
+    set_Callback_Bewegung(callback)
+    {
+        this._callbackBewegung = callback;
+        on({id: this._Id + ".Events.motion",change: "gt"},
+        obj =>
+        {
+            this._callbackBewegung();
+        });      
+    }    
+
+    set_Callback_HdBild(callback)
+    {
+        this._callbackHdBild = callback;
+        on({id: this._Id + ".HD Snapshot.file",change: "ne"},
+        obj =>
+        {
+            this._callbackHdBild();
+        });      
+    } 
+
+    get_HdBild()
+    {
+        return getState(this._Id + ".HD Snapshot.file").val;
+    }
+
+    set_Callback_LiveStream(callback)
+    {
+        this._callbackLiveStream = callback;
+        on({id: this._Id + ".Livestream.file",change: "ne"},
+        obj =>
+        {
+            this._callbackLiveStream();
+        });      
+    } 
+
+    get_LiveStream()
+    {
+        return getState(this._Id + ".Livestream.file").val;
+    }
+};
+
+class Shelly_Taster extends Device
+{
+    _callbackSingle;
+    _callbackDouble;
+    _callbackTripple;
+    constructor(Name,Id)
+    {
+        super(Name,Id);
+        this._Debug = Debug;
+        on({id: this._Id+".pid",change: "ne"},
+        obj =>
+        {
+            setTimeout(() => this.timer(),100);     
+        });
+    }
+
+    timer()
+    {
+        switch (getState(this._Id+".button_1").val)
+        {
+            case 1: 
+                if (this._callbackSingle)
+                {
+                    this.log("Callback Single");
+                    this._callbackSingle();
+                };
+                break;
+            case 2: 
+                if (this._callbackDouble)
+                {
+                    this.log("Callback Double");
+                    this._callbackDouble();
+                };
+                break;
+            case 3: 
+                if (this._callbackTripple)
+                {
+                    this.log("Callback Triple");
+                    this._callbackTripple();
+                };
+                break;
+        };
+    }
+
+    set_Callback_Single(callback)
+    {
+        this._callbackSingle = callback;
+    }
+
+    set_Callback_Double(callback)
+    {
+        this._callbackDouble = callback;
+    }
+
+    set_Callback_Tripple(callback)
+    {
+        this._callbackTripple = callback;
+    }
+}
+
+class Bewegungsmelder extends Device
+{
+    constructor(Name,Id,Delay)
+    {
+        super(Name,Id);
+        //this._Debug = true;
+        this._Delay = Delay;
+        this._timer = null;
+        this._state = getBool2(this._Id);
+
+        on({id: this._Id,change: "gt"},
+        obj =>
+        {
+            this.log("GT");
+            if (this._timer)
+            {
+                clearTimeout(this._timer);
+            }
+
+            if (this._callbackEin)
+            {
+                this._callbackEin();
+            }
+
+            if (this._callbackWechsel)
+            {
+                if (!this._state)
+                { 
+                    this._state = true;
+                    this.log("Wechsel: " + this.getState())
+                    this._callbackWechsel();
+                }
+            }
+
+            this._state = true;
+        });
+
+        on({id: this._Id,change: "lt"},
+        obj =>
+        {
+            this.log("LT");
+            this._timer = setTimeout(() => this.timer(), this._Delay * 1000);      
+        });
+    };
+
+    timer()
+    {
+        if (this._callbackAus)
+        {
+            this._callbackAus();
+        };
+
+        if (this._callbackWechsel)
+        {
+            if (this._state)
+            {
+                this._state = false;
+                this.log("Wechsel: " + this.getState())
+                this._callbackWechsel();
+            }
+        }
+
+        this._state = false;
+    }
+
+    getState()
+    {
+        return this._state;
+    }
+
+    set_Callback_Ein(callback)
+    {
+        this._callbackEin = callback;
+    }
+
+    set_Callback_Aus(callback)
+    {
+        this._callbackAus = callback;
+    }
+
+    set_Callback_Wechsel(callback)
+    {
+        this._callbackWechsel = callback;
+        this._callbackWechsel();
+    }
+}
+
+class boolState extends ZeitDevice
+{
+    constructor(Name,Id)
+    {
+        super(Name,Id);
+    }
+
+    on()
+    {
+        setState(this._Id,true);
+    }
+
+    off()
+    {
+        setState(this._Id,false);
+    }
+
+    setSchaltzeit(name,zeit)
+    {
+        setState(PfadSetup+'.'+ this._Name + "." + name,zeit);
+    }
+
+    getState()
+    {
+        return getBool2(this._Id);
+    }
+
+    setState(state)
+    {
+        setState(this._Id,state);
+    }
+
+    wechseln()
+    {
+            setState(this._Id,!getBool2(this._Id));
+    }
+
+    set_Callback_Ein_Impuls(callback)
+    {
+        this._callbackEinImpuls = callback;
+        on({id: this._Id,change: "gt"},
+        obj =>
+        {
+            this.log("Ein Impuls");
+            this._callbackEinImpuls();
+        });
+    }
+
+    set_Callback_Aus_Impuls(callback)
+    {
+        this._callbackAusImpuls = callback;
+        on({id: this._Id,change: "lt"},
+        obj =>
+        {
+            this.log("Aus Impuls");
+            this._callbackAusImpuls();
+        });
+    }
+
+    set_Callback_Wechsel(callback)
+    {
+        this._callbackWechsel = callback;
+        on({id: this._Id,change: "ne"},
+        obj =>
+        {
+            this.log("Ein Wechsel");
+            this._callbackWechsel();
+        });
+    }
+
+    set_Callback_Ein(callback)
+    {
+        this._callbackEin = callback;
+        on({id: this._Id},
+        obj =>
+        {
+            this.log("Ein");
+            if (getBool2(this._Id))
+            {
+                this._callbackEin();
+            }
+        });
+    }
+
+    set_Callback_Aus(callback)
+    {
+        this._callbackAus = callback;
+        on({id: this._Id},
+        obj =>
+        {
+            this.log("Ein Aus");
+            if (!getBool2(this._Id))
+            {
+                this._callbackAus();
+            }
+        });
+    }
+
+    timerFalse()
+    {
+        this.off();
+    }
+
+    timerTrue()
+    {
+        this.off();
+    }
+
+    timerState(state)
+    {
+        this.setState(state)
+    }
+}
+
+class virtuellBoolState extends boolState
+{
+    constructor(Name,Id)
+    {
+        createState(Id," ", false, {name: Name, desc:"Automation",type:"boolean"});
+        super(Name,Id);
+    }
+}
+
+class Twinkly extends boolState
+{
+    constructor(Name,Id)
+    {
+        super(Name,Id + ".on");
+        this._BaseId = Id;
+        createState("javascript." + instance + ".Variablen.VirtuelleSchalter." + this._Name + ".on"," ", false, {name: Name + ".On", desc:"Automation",type:"boolean"});
+        createState("javascript." + instance + ".Variablen.VirtuelleSchalter." + this._Name + ".Rainbow"," ", false, {name: Name + ".Rainbow", desc:"Automation",type:"boolean"});
+        createState("javascript." + instance + ".Variablen.VirtuelleSchalter." + this._Name + ".24KFuture"," ", false, {name: Name + ".24KFuture", desc:"Automation",type:"boolean"});
+
+        on({id: "javascript." + instance + ".Variablen.VirtuelleSchalter." + this._Name + ".on"},
+        obj =>
+        {
+            if (getState("javascript." + instance + ".Variablen.VirtuelleSchalter." + this._Name + ".on").val)
+            {
+                this.rainbow();
+            }
+            else
+            {
+                this.off();
+            }
+        }); 
+
+        on({id: "javascript." + instance + ".Variablen.VirtuelleSchalter." + this._Name + ".Rainbow",},
+        obj =>
+        {
+            this.rainbow();
+        });  
+
+        on({id: "javascript." + instance + ".Variablen.VirtuelleSchalter." + this._Name + ".24KFuture",},
+        obj =>
+        {
+            this.future();
+        });  
+    }
+
+    rainbow()
+    {
+        setState(this._BaseId + '.ledMode',"movie");
+        setState(this._BaseId + '.ledMovie',5);
+    }
+
+    future()
+    {
+        setState(this._BaseId + '.ledMode',"movie");
+        setState(this._BaseId + '.ledMovie',1);
+    }
+
+    hell()
+    {
+        setState(this._BaseId + '.ledBri',100);
+    }
+
+    dunkel()
+    {
+        setState(this._BaseId + '.ledBri',10); 
+    }
+}
+
+class Ueberwachung
+{
+    _device;
+    _timer;
+    _callback;
+    _debug;
+
+    constructor(boolState,state,zeit,callback)
+    {
+        this._device = boolState;
+        this._debug = false;
+        this._callback = callback;
+
+        if (boolState.getState() && state || !boolState.getState() && !state)
+        {
+            this.log("Timer Start Construktor");
+            this._timer = setTimeout(obj =>{this._callback()},zeit);    
+        }
+
+        on({id: boolState._Id,change: "gt"},
+        obj =>
+        {
+            this.log("On Change gt");
+            if (state)
+            {
+                this.log("Timer Start gt");
+                this._timer = setTimeout(obj =>{this._callback()},zeit);    
+            }
+            else
+            {
+                this.log("Timer Stop gt");
+                clearTimeout(this._timer);
+            }
+        });
+
+        on({id: boolState._Id,change: "lt"},
+        obj =>
+        {
+            this.log("On Change lt");
+            if (state)
+            {
+                this.log("Timer Stop lt");
+                clearTimeout(this._timer);   
+            }
+            else
+            {
+                this.log("Timer Start gt");
+                this._timer = setTimeout(obj =>{this._callback()},zeit);   
+            }
+        });
+    }
+
+    log(text)
+    {
+        if (this._debug)
+        {
+            console.log("Ueberwachung von " + this._device._Name + ": " + text);
+        }
+    }
+}
+
+class Lampe extends Device
+{
+    constructor(Name,Id)
+    {
+        super(Name,Id);
+        this._state = new boolState(Name,Id);
+    }
+
+    on(){this._state.on()};
+    off(){this._state.off()};
+    wechseln(){this._state.wechseln()};
+}
+
+class Tapo_P100 extends boolState
+{
+    constructor(Name,Id)
+    {
+        
+        createState(Id + ".Switch", " ", false, {name:Name, desc:"Control state",type:"boolean"});
+        super(Name,Id + ".Switch");
+        this._BaseId = Id;
+        this._Debug = false;
+    }
+}
+
+class Tapo_P110 extends Tapo_P100
+{
+    constructor(Name,Id)
+    {
+        createState(Id + ".Model", " ", false, {name:Name, desc:"Model",type:"string"});
+        createState(Id + ".State", " ", false, {name:Name, desc:"current state",type:"boolean"});
+        createState(Id + ".CurrentPower", " ", false, {name:Name, desc:"current Power",type:"number"});
+        createState(Id + ".TodayEnergy", " ", false, {name:Name, desc:"Today Power consumption",type:"number"});
+        createState(Id + ".TodayRuntime", " ", false, {name:Name, desc:"Today Runtime",type:"number"});
+        super(Name,Id);
+    } 
+}
+
+class Tapo_P110_Verbrauchsmessung extends Tapo_P110
+{
+    constructor(Name,Id)
+    {
+        createState(Id + ".VerbraucherAktiv", false, false, {name:Name, desc:"Ein Verbrauch ist aktiv",type:"boolean"});
+        createState(Id + ".LetzterZählerstand", 0.0, false, {name:Name, desc:"LetzterZählerstand",type:"number"});
+        createState(Id + ".VerbrauchGesamt", 0.0, false, {name:Name, desc:"LetzterZählerstand",type:"number"});
+        createState(Id + ".VerbrauchAktuell", 0.0, false, {name:Name, desc:"LetzterZählerstand",type:"number"});
+        createState(Id + ".ZeitstempelEin", "1.1.1900 00:00:00", false, {name:Name, desc:"Zeitstempel Verbraucher ein",type:"string"});
+        createState(Id + ".ZeitstempelAus", "1.1.1900 00:00:00", false, {name:Name, desc:"Zeitstempel Verbraucher aus",type:"string"});
+        
+        
+        super(Name,Id);
+
+
+        
+        this._lastrun = 0;
+
+        setState(Id + ".VerbraucherAktiv",getBool2(this._Id));
+    
+        on({id: this._BaseId + ".TodayEnergy"},
+        obj =>
+        {
+            let now = Date.now()
+            
+            let AktZaehlerstand = getState(this._BaseId + ".TodayEnergy").val;
+            let LetzterZaehlerstand = getState(this._BaseId + ".LetzterZählerstand").val;
+            let VerbrauchGesamt = getState(this._BaseId + ".VerbrauchGesamt").val
+            let VerbrauchAktuell = getState(this._BaseId + ".VerbrauchAktuell").val
+
+            if (now-this._lastrun > 500)
+            {
+                this._lastrun = now;
+                if (getState(this._BaseId + ".CurrentPower").val < 5.00 || !getBool2(this._Id))
+                { 
+                    if (getState(this._BaseId + ".VerbraucherAktiv").val)
+                    {
+                        this.log("Kein Verbrauch mehr erkannt");
+                        setState(Id + ".ZeitstempelAus",getZeitstempel());
+                        setState(this._BaseId + ".VerbraucherAktiv",false);
+                    }
+                }
+                else
+                {
+                    this.log("Verbrauch erkannt");
+                    if (!getState(this._BaseId + ".VerbraucherAktiv").val)
+                    {
+                        setState(Id + ".ZeitstempelEin",getZeitstempel());
+                        this.log("Neuer Verbrauchsintervall");
+                        setState(this._BaseId + ".VerbrauchAktuell",0.0);
+                        setState(this._BaseId + ".VerbraucherAktiv",true);  
+                        VerbrauchAktuell = 0.0;
+                    }              
+
+                    if (getState(this._BaseId + ".VerbraucherAktiv").val)
+                    {
+                        this.log("Neuer Zählerstand: " + AktZaehlerstand + " letzter Zählerstand: " + LetzterZaehlerstand + " Verbrauch Aktuell: " + VerbrauchAktuell);
+
+                        if (AktZaehlerstand >= LetzterZaehlerstand)
+                        {
+                            setState(this._BaseId + ".VerbrauchGesamt",VerbrauchGesamt + AktZaehlerstand-LetzterZaehlerstand);
+                            setState(this._BaseId + ".VerbrauchAktuell",VerbrauchAktuell + AktZaehlerstand-LetzterZaehlerstand);
+                        }
+                        else
+                        {
+                            setState(this._BaseId + ".VerbrauchGesamt",VerbrauchGesamt + AktZaehlerstand);
+                            setState(this._BaseId + ".VerbrauchAktuell",VerbrauchAktuell + AktZaehlerstand); 
+                        }
+                    }
+            }
+
+                setState(this._BaseId + ".LetzterZählerstand",AktZaehlerstand);
+            }
+        });
+    } 
+
+    set_Callback_VerbrauchAktiv_Impuls(callback)
+    {
+        this._callbackVerbrauchAktivImpuls = callback;
+        on({id: this._BaseId + ".VerbraucherAktiv",change: "gt"},
+        obj =>
+        {
+            this.log("Verbrauch Aktiv Impuls");
+            this._callbackVerbrauchAktivImpuls();
+        });
+    }
+
+    set_Callback_VerbrauchInAktiv_Impuls(callback)
+    {
+        this._callbackVerbrauchInaktivImpuls = callback;
+        on({id: this._BaseId + ".VerbraucherAktiv",change: "lt"},
+        obj =>
+        {
+            this.log("Verbrauch Inaktiv Impuls");
+            this._callbackVerbrauchInaktivImpuls();
+        });
+    }  
+}
+
+class TuyaLampe extends Lampe
+{
+    constructor(Name,Id,Type = 0)
+    {
+        let sw;
+        switch (Type)
+        {
+            case 0: sw = ".20"; break;
+            case 1: sw = ".83"; break;
+        };
+        super(Name,Id+sw);
+
+        this._IdSwitch = sw;
+
+        this._BaseId = Id;
+        //this._BufferedStateSetter = new BufferedStateSetterAck(this._Name,8000);
+        this._BufferedStateSetter = new BufferedStateSetter2(this._Name,400);
+        //this._BufferedStateSetter.Debug = false;
+    }
+
+    on()
+    {
+        this._BufferedStateSetter.setState(this._BaseId+this._IdSwitch,true);
+    }
+
+    off()
+    {
+        this._BufferedStateSetter.setState(this._BaseId+this._IdSwitch,false);
+    }
+};
+
+class TuyaRGB extends TuyaLampe
+{
+    constructor(Name,Id,Type = 0)
+    {
+        super(Name,Id,Type);
+        switch (Type)
+        {
+            case 0: 
+                this._IdWorkMode = ".21";
+                this._IdColor = ".24-rgb";
+                break;
+            case 1: 
+                this._IdWorkMode = ".2";
+                this._IdColor = ".88";
+                break;
+        };
+    }
+
+    setRGB(rgb)
+    {
+        this._BufferedStateSetter.setState(this._BaseId + this._IdWorkMode,1);
+        this._BufferedStateSetter.setState(this._BaseId + this._IdColor,rgb);
+        this._BufferedStateSetter.setState(this._BaseId + this._IdSwitch,true);
+    }
+
+    on()
+    {
+        this._BufferedStateSetter.setState(this._BaseId + this._IdWorkMode,0);
+        this._BufferedStateSetter.setState(this._BaseId + this._IdSwitch,true);
+    }
+
+    off()
+    {
+        this._BufferedStateSetter.setState(this._BaseId + this._IdSwitch,false);
+    }
+}
+
+class ShelleyDimmer extends Lampe
+{
+    constructor(Name,Id)
+    {
+        super(Name,Id +".lights.Switch");
+        this._BaseId = Id;
+    }
+
+    setBrightness(brightness)
+    {
+        setState(this._BaseId + '.lights.brightness',brightness);
+        this.on();
+    }
+
+    setFadeRate(fadeRate)
+    {
+        setState(this._BaseId + '.lights.FadeRate',fadeRate);
+    }
+}
+
+class S7Taster extends virtuellBoolState
+{
+    constructor(Name,IdReq,IdAck,IdMeker)
+    {
+        super(Name,IdMeker);
+        this._IdReq = IdReq;
+        this._IdAck = IdAck;
+        this._Name = Name;
+
+        setState(this._IdAck,getBool2(this._IdReq));
+
+        on({id: this._IdReq,change: "ne"},
+        obj =>
+        {
+            let state = getBool2(this._IdReq);
+            setState(this._IdAck,state);
+            if (state)
+            {
+                this.wechseln();
+            }
+        });
+    }
+}
+
+class NeoPixel extends Device
+{
+    constructor(Name,Id)
+    {
+        /*
+        createState(".RGB1", " ", false, {name:"RGB Farbe Sektion 1", desc:"Automation",type:"string"});
+        createState(".RGB2", " ", false, {name:"RGB Farbe Sektion 2", desc:"Automation",type:"string"});
+        createState(".Mode", " ", false, {name:"Mode", desc:"Automation",type:"number"});
+        */
+        super(Name,Id);
+    } 
+
+    off()
+    {
+       this.setRGB("#000000");
+    }
+
+    setRGB(rgb)
+    {
+        setState(this._Id + ".state","raw nfx all " + rgb.slice(1, 8));
+        //setState(this._Id + ".Mode",10);
+    }
+
+    rainbow(speed = 1)
+    {
+        setState(this._Id + ".state","raw nfx rainbow " + speed);
+    }
+
+    kitt(rgb = "#00FF00",speed = "800")
+    {
+        setState(this._Id + ".state","raw nfx kitt " + rgb.slice(1, 8) + speed);
+    }
+
+    theatre(rgb1 = "#00FF00",rgb2 = "#0000FF",laenge=10,speed=100)
+    {
+        setState(this._Id + ".state","raw nfx theatre " + rgb1.slice(1, 8) + " "+ rgb2.slice(1, 8) + " " + laenge + " " + speed);
+    }
+}
+
+class HomematicAdapter extends IobAdapter
+{
+    constructor(Name,Id)
+    {
+        super(Name,Id);
+        this._BufferedStateSetter = new BufferedStateSetter2(this._Name,200);
+        this._BufferedStateSetter.Debug = false;
+    }
+
+    setState(id,value)
+    {
+        this._BufferedStateSetter.setState(id,value);
+    }
+}
+
+class HomematicDevice
+{
+    constructor(Name,Adapter,Id)
+    {
+        this._Name = Name;
+        if (Adapter instanceof HomematicAdapter)
+        {
+            this._Adapter = Adapter;
+        }
+        this._Id = Id;
+    }
+}
+
+class HomematicZeitDevice extends ZeitDevice
+{
+    constructor(Name,Adapter,Id)
+    {
+        super(Name,Id);
+        this._Adapter = Adapter;
+    }
+}
+
+class HomematicFensterkontakt extends HomematicDevice
+{
+    constructor(Name,Adapter,Id)
+    {
+       super(Name,Adapter,Id);
+    }
+}
+
+class HomematicRollo extends HomematicZeitDevice 
+{
+    constructor(Name,Adapter,Id)
+    {
+       super(Name,Adapter,Id);
+       this._LastDirection = getState(Id + '.1.DIRECTION').val;
+       this._callbackSet = false;
+    }
+
+    hoch()
+    {
+        if (getState(this._Id + '.1.LEVEL').val != 100.0 || getState(this._Id + '.1.WORKING').val)
+        {
+            this.setState(this._Id + '.1.LEVEL',100.0);
+        }
+    }
+
+    runter()
+    {
+        if (getState(this._Id + '.1.LEVEL').val != 0.0 || getState(this._Id + '.1.WORKING').val)
+        {
+            this.setState(this._Id + '.1.LEVEL',0.0);
+        }
+    }
+
+    setState(id,value)
+    {
+        if (this._Adapter instanceof HomematicAdapter)
+        {
+            this._Adapter.setState(id,value);
+        }
+    }
+
+    set_Callback()
+    {
+        if (!this._callbackSet)
+        {
+            this.log(this._Id + '.1.DIRECTION');
+            on({id: this._Id + '.1.DIRECTION'},
+            obj =>
+            {
+                this.log("Callback Direction");
+                let direction = getState(this._Id + '.1.DIRECTION').val;
+                if (direction == 1 /*'UP'*/&& direction != this._LastDirection)
+                {
+                    if (this._callbackHoch)
+                    {
+                        this._callbackHoch();
+                    }
+                }
+                else if (direction == 2 /*'DOWN'*/&& direction != this._LastDirection)
+                {
+                    if (this._callbackRunter)
+                    {
+                        this._callbackRunter();
+                    }
+                }
+
+                this._LastDirection = direction;
+            });
+            this._callbackSet = true;
+        }
+    }
+
+    set_Callback_Hoch(callback)
+    {
+        this.set_Callback();
+        this._callbackHoch = callback;
+    }
+
+    set_Callback_Runter(callback)
+    {
+        this.set_Callback();
+        this._callbackRunter = callback;
+    }
+
+    timerFalse()
+    {
+        this.runter();
+    }
+
+    timerTrue()
+    {
+        this.hoch();
+    }
+
+    timerState(state)
+    {
+        if (state)
+        {
+            this.hoch();
+        }
+        else
+        {
+            this.runter();
+        }
+    }
+}
+
+class HomematicHeizungsventil extends HomematicDevice
+{
+    constructor(Name,Adapter,Id)
+    {
+       super(Name,Adapter,Id);
+    }
+}
+
+class Beamer
+{
+    constructor(Name,Ip,Id)
+    {
+        this._Name = Name;
+        this._Ip = Ip;
+        this._Id = Id;
+        createState(this._Id, " ", false, {name:Name, desc:"Automation",type:"number"});
+    }
+
+    on()
+    {
+        const request = require('http');
+        request.get("http://" + this._Ip + '/control?cmd=serialsend,* 0 IR 001');
+
+        //Beamer darf nach dem Einschalten für 30 Sekunden nicht ausgemacht werden
+        setState(this._Id,new Date().getTime());
+    }
+
+    off()
+    {
+        const request = require('http');
+        
+        if (new Date().getTime() > (getState(this._Id).val + 30000))
+        {
+            request.get("http://" + this._Ip + '/control?cmd=serialsend,* 0 IR 002');
+        }
+        else
+        {
+            console.log("Baemer darf noch nicht wieder ausgeschaltet werden");
+        }
+    }
+}
+
+function SateSync(setId,getId)
+{
+    on({id: getId,change: "ne"},
+    function(obj)
+    {
+        setState(setId,getState(getId).val);
+    });
+}
+
+class RFBridge
+{
+    constructor(Name,Id,Ip)
+    {
+        this._Id = Id;
+        this._Name = Name;
+        this._Ip = Ip;
+
+        on({id: this._Id},
+        obj =>
+        {
+            let str = getState(this._Id).val;
+            if (str.includes('"RfKey":1}')) { if (this._key1){this._key1();};}
+            else if (str.includes('"RfKey":2')) { if (this._key2){this._key2();};}
+            else if (str.includes('"RfKey":3')) { if (this._key3){this._key3();};}
+            else if (str.includes('"RfKey":4')) { if (this._key4){this._key4();};}
+            else if (str.includes('"RfKey":5')) { if (this._key5){this._key5();};}
+            else if (str.includes('"RfKey":6')) { if (this._key6){this._key6();};}
+            else if (str.includes('"RfKey":7')) { if (this._key7){this._key7();};}
+            else if (str.includes('"RfKey":8')) { if (this._key8){this._key8();};}
+            else if (str.includes('"RfKey":9')) { if (this._key9){this._key9();};}
+            else if (str.includes('"RfKey":10')) { if (this._key10){this._key10();};}
+            else if (str.includes('"RfKey":11')) { if (this._key11){this._key11();};}
+            else if (str.includes('"RfKey":12')) { if (this._key12){this._key12();};}
+            else if (str.includes('"RfKey":13')) { if (this._key13){this._key13();};}
+            else if (str.includes('"RfKey":14')) { if (this._key14){this._key14();};}
+            else if (str.includes('"RfKey":15')) { if (this._key15){this._key15();};}
+            else if (str.includes('"RfKey":16')) { if (this._key16){this._key16();};}
+        });
+
+    }
+
+    set_Callback_key1(callback)
+    {
+        this._key1 = callback;
+    }
+
+    set_Callback_key2(callback)
+    {
+        this._key2 = callback;
+    }
+
+    set_Callback_key3(callback)
+    {
+        this._key3 = callback;
+    }
+
+    set_Callback_key4(callback)
+    {
+        this._key4 = callback;
+    }
+
+    set_Callback_key5(callback)
+    {
+        this._key5 = callback;
+    }
+
+    set_Callback_key6(callback)
+    {
+        this._key6 = callback;
+    }
+
+    set_Callback_key7(callback)
+    {
+        this._key7 = callback;
+    }
+
+    set_Callback_key8(callback)
+    {
+        this._key8 = callback;
+    }
+
+    set_Callback_key9(callback)
+    {
+        this._key9 = callback;
+    }
+
+    set_Callback_key10(callback)
+    {
+        this._key10 = callback;
+    }
+
+    set_Callback_key11(callback)
+    {
+        this._key11 = callback;
+    }
+
+    set_Callback_key12(callback)
+    {
+        this._key12 = callback;
+    }
+
+    set_Callback_key13(callback)
+    {
+        this._key13 = callback;
+    }
+
+    set_Callback_key14(callback)
+    {
+        this._key14 = callback;
+    }
+
+    set_Callback_key15(callback)
+    {
+        this._key15 = callback;
+    }
+
+    set_Callback_key16(callback)
+    {
+        this._key16 = callback;
+    }
+    
+    sendCommand(command)
+    {
+        const request = require('http');
+        request.get("http://" + this._Ip + '/cm?cmnd=' + command);
+    }
+}
+
+class RFDevice
+{
+    constructor(Name,CommandOn,CommandOff,Bridge)
+    {
+        this._Name = Name;
+        this._CommandOn = CommandOn;
+        this._CommandOff = CommandOff;
+        this._Bridge = Bridge;
+    }
+
+    on()
+    {
+        this._Bridge.sendCommand(this._CommandOn);
+    };
+
+    off()
+    {
+        this._Bridge.sendCommand(this._CommandOff);
+    };
+}
+
+class GO_E_Charger
+{
+    constructor(Name,Id)
+    {
+        this._Name = Name;
+        this._Id = Id;
+
+        createState(PfadSetup+'.'+ this._Name + "." + "Einphasig",false, false, {name: "Dreiphasig laden", desc:"Automation",type:"boolean"});
+        createState(PfadSetup+'.'+ this._Name + "." + "Überschussladen",true, false,{name: "Nur Überschuss laden", desc:"Automation",type:"boolean"});
+        createState(PfadSetup+'.'+ this._Name + "." + "Min_SOC_Überschussladen",10.0, false, {name: "Min SOC für Überschlussladen", desc:"Automation",type:"number"});
+        createState(PfadSetup+'.'+ this._Name + "." + "Offset_Überschuss",-100.0, false, {name: "Offset für Reserve beim Überschussladen", desc:"Automation",type:"number"});
+
+        on({id: PfadSetup + '.'+ this._Name + "." + "Einphasig",change: "ne"},
+        obj =>
+        {
+            if (getBool2(PfadSetup + '.'+ this._Name + "." + "Einphasig"))
+            {
+                setState(this._Id + "." + "phaseSwitchMode",1);
+                setState(this._Id + "." + "phaseSwitchModeEnabled",false);
+            }
+            else
+            {
+                setState(this._Id + "." + "phaseSwitchMode",0);
+                setState(this._Id + "." + "phaseSwitchModeEnabled",false);
+            }
+        });
+
+        on({id: PfadSetup + '.'+ this._Name + "." + "Überschussladen",change: "ne"},
+        obj =>
+        {
+            if (getBool2(PfadSetup + '.'+ this._Name + "." + "Überschussladen"))
+            {
+                setState(this._Id + "." + "solarLoadOnly",true);
+            }
+            else
+            {
+               setState(this._Id + "." + "ampere",11000/230);
+               setState(this._Id + "." + "solarLoadOnly",false);
+            }
+        });
+    }
+
+    setPower(Power)
+    {
+        this._Power = Power-getState(PfadSetup+'.'+ this._Name + "." + "Offset_Überschuss").val;
+        if (getState(PfadSetup+'.'+ this._Name + "." + "Überschussladen").val)
+        {
+            if (true)
+            {
+                let _current = this._Power/230;
+                if (_current < 0.0)
+                {
+                    _current = 0;
+                }
+                //setState(this._Id + "." + "ampere",_current);
+                setState(this._Id + "." + "amperePV",_current);
+                setState(this._Id + "." + "solarLoadOnly",true);
+                setState(this._Id + "." + "phaseSwitchModeEnabled",true);
+            }
+            else
+            {
+                setState(this._Id + "." + "ampere",11000/230);
+            }
+        }
+
+
+        //
+    }
+
+    activatePV()
+    {
+        setState(PfadSetup+'.'+ this._Name + "." + "Überschussladen",true);
+    }
+
+    activateFastCharge()
+    {
+        setState(PfadSetup+'.'+ this._Name + "." + "Überschussladen",false);
+    }
+
+    start()
+    {
+        setState(this._Id + "." + "allow_charging",1);
+    }
+
+    stop()
+    {
+        setState(this._Id + "." + "allow_charging",0);
+    }
+
+    isOnline()
+    {
+        return getBool2(this._Id + "." + "info.connection");
+    }
+
+
+}
